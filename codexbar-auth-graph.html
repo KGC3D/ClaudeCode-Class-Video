@@ -1,0 +1,407 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>CodexBar Authorization & Token Flow - HTTPS Architecture</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+    background: #0d1117;
+    color: #c9d1d9;
+    padding: 40px;
+    min-width: 1400px;
+  }
+
+  h1 {
+    text-align: center;
+    font-size: 28px;
+    color: #58a6ff;
+    margin-bottom: 8px;
+  }
+  .subtitle {
+    text-align: center;
+    color: #8b949e;
+    font-size: 14px;
+    margin-bottom: 40px;
+  }
+
+  .graph-container {
+    display: flex;
+    gap: 32px;
+    justify-content: center;
+    align-items: flex-start;
+    flex-wrap: nowrap;
+  }
+
+  /* ---- Provider Column ---- */
+  .provider-col {
+    width: 620px;
+    flex-shrink: 0;
+  }
+  .provider-col h2 {
+    font-size: 20px;
+    padding: 12px 20px;
+    border-radius: 10px 10px 0 0;
+    text-align: center;
+  }
+  .provider-col.claude h2 { background: #1a3a5c; color: #79c0ff; border-bottom: 2px solid #388bfd; }
+  .provider-col.codex h2  { background: #2a1a3c; color: #d2a8ff; border-bottom: 2px solid #8957e5; }
+
+  .provider-body {
+    background: #161b22;
+    border: 1px solid #30363d;
+    border-top: none;
+    border-radius: 0 0 10px 10px;
+    padding: 24px;
+  }
+
+  /* ---- Flow Steps ---- */
+  .flow-step {
+    position: relative;
+    margin-bottom: 16px;
+    padding: 16px;
+    border-radius: 8px;
+    border-left: 4px solid;
+  }
+  .flow-step.primary { border-left-color: #3fb950; background: #0d1f0d; }
+  .flow-step.secondary { border-left-color: #d29922; background: #1f1a0d; }
+  .flow-step.fallback { border-left-color: #f85149; background: #1f0d0d; }
+  .flow-step.info { border-left-color: #58a6ff; background: #0d1520; }
+
+  .flow-step h3 {
+    font-size: 14px;
+    font-weight: 700;
+    margin-bottom: 6px;
+  }
+  .flow-step.primary h3 { color: #3fb950; }
+  .flow-step.secondary h3 { color: #d29922; }
+  .flow-step.fallback h3 { color: #f85149; }
+  .flow-step.info h3 { color: #58a6ff; }
+
+  .flow-step p, .flow-step ul {
+    font-size: 12.5px;
+    color: #8b949e;
+    line-height: 1.6;
+  }
+  .flow-step ul { padding-left: 18px; }
+  .flow-step code {
+    background: #0d1117;
+    color: #79c0ff;
+    padding: 1px 5px;
+    border-radius: 3px;
+    font-size: 11.5px;
+  }
+
+  .arrow-down {
+    text-align: center;
+    color: #484f58;
+    font-size: 22px;
+    margin: 4px 0;
+    letter-spacing: 2px;
+  }
+
+  .badge {
+    display: inline-block;
+    font-size: 10px;
+    font-weight: 700;
+    padding: 2px 8px;
+    border-radius: 10px;
+    text-transform: uppercase;
+    margin-left: 8px;
+    vertical-align: middle;
+  }
+  .badge.https { background: #238636; color: #fff; }
+  .badge.local { background: #1f6feb; color: #fff; }
+  .badge.pty   { background: #8957e5; color: #fff; }
+  .badge.file  { background: #d29922; color: #fff; }
+
+  /* ---- Shared Layer ---- */
+  .shared-layer {
+    width: 100%;
+    max-width: 1320px;
+    margin: 40px auto 0;
+    background: #161b22;
+    border: 1px solid #30363d;
+    border-radius: 10px;
+    padding: 24px 32px;
+  }
+  .shared-layer h2 {
+    font-size: 18px;
+    color: #58a6ff;
+    margin-bottom: 16px;
+    text-align: center;
+  }
+  .shared-grid {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 16px;
+  }
+  .shared-card {
+    background: #0d1117;
+    border: 1px solid #30363d;
+    border-radius: 8px;
+    padding: 14px;
+  }
+  .shared-card h4 {
+    font-size: 13px;
+    color: #d2a8ff;
+    margin-bottom: 6px;
+  }
+  .shared-card p {
+    font-size: 12px;
+    color: #8b949e;
+    line-height: 1.5;
+  }
+
+  /* ---- Legend ---- */
+  .legend {
+    display: flex;
+    gap: 24px;
+    justify-content: center;
+    margin-top: 32px;
+    flex-wrap: wrap;
+  }
+  .legend-item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 12px;
+    color: #8b949e;
+  }
+  .legend-dot {
+    width: 12px;
+    height: 12px;
+    border-radius: 3px;
+  }
+
+  .section-label {
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 1.5px;
+    color: #484f58;
+    margin-bottom: 12px;
+    font-weight: 700;
+  }
+</style>
+</head>
+<body>
+
+<h1>CodexBar - Authorization & Token Acquisition Flow</h1>
+<p class="subtitle">How CodexBar (steipete/CodexBar) obtains credentials to track Claude Code &amp; OpenAI Codex consumption &mdash; HTTPS endpoints, local files, Keychain &amp; PTY probes</p>
+
+<div class="graph-container">
+
+  <!-- ==================== CLAUDE COLUMN ==================== -->
+  <div class="provider-col claude">
+    <h2>Claude Code &mdash; Auth Pipeline</h2>
+    <div class="provider-body">
+
+      <div class="section-label">Step 1 &mdash; Credential Resolution</div>
+      <div class="flow-step primary">
+        <h3>1A. OAuth Token from macOS Keychain <span class="badge https">HTTPS</span><span class="badge local">Keychain</span></h3>
+        <p>The Claude CLI writes OAuth credentials to macOS Keychain under <code>"Claude Code-credentials"</code>. CodexBar reads them via:</p>
+        <ul>
+          <li><strong>Security.framework</strong> &mdash; <code>SecItemCopyMatching</code> (no-UI query first, then user-prompted if needed)</li>
+          <li><strong>/usr/bin/security CLI</strong> (experimental fallback) &mdash; parses <code>security find-generic-password</code></li>
+          <li>Token prefix: <code>sk-ant-oat*</code> (Anthropic OAuth Access Token)</li>
+          <li>30-min in-memory cache with fingerprint-based invalidation</li>
+        </ul>
+      </div>
+
+      <div class="arrow-down">&darr; fallback</div>
+
+      <div class="flow-step secondary">
+        <h3>1B. Browser Cookie Extraction <span class="badge local">Cookie DB</span></h3>
+        <p>If no OAuth token, CodexBar extracts session cookies from browsers:</p>
+        <ul>
+          <li>Reads Chrome/Arc/Edge encrypted cookie DB (<code>Cookies</code> SQLite file)</li>
+          <li>Decrypts using <strong>Chrome Safe Storage key</strong> from Keychain</li>
+          <li>Looks for <code>sessionKey=...</code> cookie for <code>claude.ai</code></li>
+          <li>Cookie header normalized via <code>CookieHeaderNormalizer</code></li>
+        </ul>
+      </div>
+
+      <div class="arrow-down">&darr; fallback</div>
+
+      <div class="flow-step fallback">
+        <h3>1C. CLI PTY Fallback <span class="badge pty">PTY</span></h3>
+        <p>Last resort: spawns <code>claude</code> CLI in a pseudo-terminal, sends <code>/status</code>, and parses ANSI output for usage data (no separate credential needed).</p>
+      </div>
+
+      <div class="section-label" style="margin-top: 24px;">Step 2 &mdash; Routing (<code>ClaudeCredentialRouting</code>)</div>
+      <div class="flow-step info">
+        <h3>Credential Classification</h3>
+        <p>The <code>ClaudeCredentialRouting.resolve()</code> enum classifies the raw credential:</p>
+        <ul>
+          <li><code>.oauth(accessToken:)</code> &mdash; if token starts with <code>sk-ant-oat</code></li>
+          <li><code>.webCookie(header:)</code> &mdash; if string contains <code>=</code> (key-value cookie pair)</li>
+          <li><code>.none</code> &mdash; no valid credential found</li>
+        </ul>
+      </div>
+
+      <div class="section-label" style="margin-top: 24px;">Step 3 &mdash; Usage Fetch</div>
+      <div class="flow-step primary">
+        <h3>3A. OAuth API Call <span class="badge https">HTTPS</span></h3>
+        <p>With a valid OAuth token, calls Anthropic's API:</p>
+        <ul>
+          <li><code>Authorization: Bearer sk-ant-oat...</code></li>
+          <li>Endpoint: <code>https://platform.claude.com/v1/...</code> (usage/billing)</li>
+          <li>Returns session + weekly usage, plan info, reset times</li>
+        </ul>
+      </div>
+
+      <div class="arrow-down">&darr; or</div>
+
+      <div class="flow-step secondary">
+        <h3>3B. Web API via Cookie <span class="badge https">HTTPS</span></h3>
+        <p>With browser cookies, calls Claude's web API:</p>
+        <ul>
+          <li><code>Cookie: sessionKey=...</code> header</li>
+          <li>Fetches same usage data via web session endpoints</li>
+          <li>Implemented in <code>ClaudeWebAPIFetcher.swift</code></li>
+        </ul>
+      </div>
+
+      <div class="section-label" style="margin-top: 24px;">Step 4 &mdash; Token Refresh</div>
+      <div class="flow-step info">
+        <h3>Delegated Refresh via Claude CLI <span class="badge pty">PTY</span></h3>
+        <ul>
+          <li>CodexBar does <strong>NOT</strong> refresh Claude tokens itself</li>
+          <li>Runs <code>claude --touch-auth</code> to trigger CLI's own refresh flow</li>
+          <li>Monitors Keychain for fingerprint changes (5-min cooldown on success, 20s on failure)</li>
+          <li>Re-reads updated <code>sk-ant-oat*</code> token after CLI completes refresh</li>
+        </ul>
+      </div>
+
+    </div>
+  </div>
+
+  <!-- ==================== CODEX COLUMN ==================== -->
+  <div class="provider-col codex">
+    <h2>OpenAI Codex &mdash; Auth Pipeline</h2>
+    <div class="provider-body">
+
+      <div class="section-label">Step 1 &mdash; Credential Resolution</div>
+      <div class="flow-step primary">
+        <h3>1A. OAuth from <code>~/.codex/auth.json</code> <span class="badge file">File</span></h3>
+        <p>The Codex CLI stores OAuth tokens in a local JSON file:</p>
+        <ul>
+          <li>Path: <code>$CODEX_HOME/auth.json</code> or <code>~/.codex/auth.json</code></li>
+          <li>Contains: <code>access_token</code>, <code>refresh_token</code>, <code>id_token</code>, <code>account_id</code></li>
+          <li>Also supports legacy <code>OPENAI_API_KEY</code> field</li>
+          <li>Refresh needed if <code>last_refresh</code> &gt; 8 days ago</li>
+        </ul>
+      </div>
+
+      <div class="arrow-down">&darr; fallback</div>
+
+      <div class="flow-step secondary">
+        <h3>1B. Browser Cookies (Optional Dashboard) <span class="badge local">Cookie DB</span></h3>
+        <p>For enriched dashboard data (code review remaining, usage breakdown, credits history), optional browser cookie extraction:</p>
+        <ul>
+          <li>Settings &rarr; Providers &rarr; Codex &rarr; Enable "OpenAI cookies"</li>
+          <li>Same Chrome Safe Storage decryption as Claude path</li>
+          <li>Implemented in <code>CodexWebDashboardStrategy.swift</code></li>
+        </ul>
+      </div>
+
+      <div class="arrow-down">&darr; fallback</div>
+
+      <div class="flow-step fallback">
+        <h3>1C. CLI PTY Probe (<code>/status</code>) <span class="badge pty">PTY</span></h3>
+        <p>Spawns Codex CLI in a pseudo-terminal:</p>
+        <ul>
+          <li>Runs <code>codex -s read-only -a untrusted</code></li>
+          <li>Sends <code>/status</code> command</li>
+          <li>Parses ANSI-stripped output for: Credits, 5h limit %, Weekly limit %, Reset times</li>
+          <li>Timeout: 8s (retry with 4s on parse failure)</li>
+        </ul>
+      </div>
+
+      <div class="section-label" style="margin-top: 24px;">Step 2 &mdash; Usage Fetch</div>
+      <div class="flow-step primary">
+        <h3>2A. OpenAI API (OAuth) <span class="badge https">HTTPS</span></h3>
+        <ul>
+          <li><code>Authorization: Bearer &lt;access_token&gt;</code></li>
+          <li>Fetches usage/billing data from OpenAI API</li>
+          <li>Implemented in <code>CodexOAuthUsageFetcher.swift</code></li>
+        </ul>
+      </div>
+
+      <div class="arrow-down">&darr; or</div>
+
+      <div class="flow-step secondary">
+        <h3>2B. Web Dashboard Scraping <span class="badge https">HTTPS</span></h3>
+        <ul>
+          <li>Uses browser cookies to access OpenAI web dashboard</li>
+          <li>Extracts: credits remaining, usage breakdown, history</li>
+          <li>Modeled in <code>OpenAIDashboardModels.swift</code></li>
+        </ul>
+      </div>
+
+      <div class="section-label" style="margin-top: 24px;">Step 3 &mdash; Token Refresh</div>
+      <div class="flow-step info">
+        <h3>Direct Token Refresh <span class="badge https">HTTPS</span></h3>
+        <ul>
+          <li>CodexBar refreshes Codex tokens <strong>directly</strong> (unlike Claude)</li>
+          <li>Uses <code>refresh_token</code> from <code>auth.json</code></li>
+          <li>Implemented in <code>CodexTokenRefresher.swift</code></li>
+          <li>Writes updated tokens back to <code>auth.json</code></li>
+        </ul>
+      </div>
+
+      <div class="section-label" style="margin-top: 24px;">Step 4 &mdash; Parsed Data</div>
+      <div class="flow-step info">
+        <h3>Status Snapshot</h3>
+        <ul>
+          <li><strong>Credits:</strong> remaining dollar balance</li>
+          <li><strong>5-Hour Window:</strong> % remaining + reset time</li>
+          <li><strong>Weekly Window:</strong> % remaining + reset time</li>
+          <li>All dates parsed relative to <code>now</code> with year-bump logic</li>
+        </ul>
+      </div>
+
+    </div>
+  </div>
+
+</div>
+
+<!-- ==================== SHARED INFRASTRUCTURE ==================== -->
+<div class="shared-layer">
+  <h2>Shared Infrastructure &mdash; Cross-Provider Components</h2>
+  <div class="shared-grid">
+    <div class="shared-card">
+      <h4>ProviderFetchPipeline</h4>
+      <p>Strategy pattern: ordered list of <code>ProviderFetchStrategy</code> objects. Each has <code>isAvailable()</code> and <code>fetch()</code>. Pipeline iterates until one succeeds or all fail. Tracks all attempts for diagnostics.</p>
+    </div>
+    <div class="shared-card">
+      <h4>KeychainAccessGate</h4>
+      <p>Global toggle to enable/disable Keychain reads. Respects UserDefaults flag + app group preferences. Prevents unwanted Keychain prompts during automated testing.</p>
+    </div>
+    <div class="shared-card">
+      <h4>BrowserCookieAccessGate</h4>
+      <p>Controls browser cookie extraction. Import order: Chrome &rarr; Arc &rarr; Edge. Requires Chrome Safe Storage key decryption from system Keychain. User opt-in required.</p>
+    </div>
+    <div class="shared-card">
+      <h4>Local Cost-Usage Scan</h4>
+      <p>Parses local JSONL log files from both Claude Code and Codex CLI (last 30 days). No network needed. Provides token counts, model breakdown, and cost estimates independently of API auth.</p>
+    </div>
+  </div>
+</div>
+
+<!-- ==================== LEGEND ==================== -->
+<div class="legend">
+  <div class="legend-item"><div class="legend-dot" style="background:#3fb950"></div> Primary path (preferred)</div>
+  <div class="legend-item"><div class="legend-dot" style="background:#d29922"></div> Secondary / Optional</div>
+  <div class="legend-item"><div class="legend-dot" style="background:#f85149"></div> Fallback (last resort)</div>
+  <div class="legend-item"><div class="legend-dot" style="background:#58a6ff"></div> Info / Processing step</div>
+  <div class="legend-item"><div class="legend-dot" style="background:#238636; border-radius:10px;"></div> HTTPS endpoint</div>
+  <div class="legend-item"><div class="legend-dot" style="background:#1f6feb; border-radius:10px;"></div> Local data source</div>
+  <div class="legend-item"><div class="legend-dot" style="background:#8957e5; border-radius:10px;"></div> PTY / CLI spawn</div>
+  <div class="legend-item"><div class="legend-dot" style="background:#d29922; border-radius:10px;"></div> File system</div>
+</div>
+
+</body>
+</html>
